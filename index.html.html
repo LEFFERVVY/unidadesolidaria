@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Campanha Solidária</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome (Ícones) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* Animações personalizadas */
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideIn { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes bounce-custom { 0%, 100% { transform: translateY(-5%); } 50% { transform: translateY(0); } }
+        
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        .slide-in { animation: slideIn 0.3s ease-out forwards; }
+        .animate-bounce-custom { animation: bounce-custom 1s infinite; }
+        
+        /* Esconder barra de scroll mas permitir scroll */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-50 font-sans text-slate-800 flex flex-col">
+
+    <!-- CABEÇALHO -->
+    <header class="bg-blue-700 text-white shadow-md sticky top-0 z-10">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+            <div class="flex items-center gap-2 cursor-pointer" onclick="goHome()">
+                <i class="fa-solid fa-heart text-red-400 text-2xl"></i>
+                <h1 class="text-xl font-bold tracking-wide">SolidariedadeCorp</h1>
+            </div>
+            <nav class="flex items-center gap-4 text-sm font-medium">
+                <button onclick="goHome()" id="nav-home" class="hover:text-blue-200 transition-colors flex items-center gap-1">
+                    <i class="fa-solid fa-house"></i> Rifas
+                </button>
+                <button onclick="setView('admin')" id="nav-admin" class="hover:text-blue-200 transition-colors flex items-center gap-1">
+                    <i class="fa-solid fa-chart-simple"></i> Admin
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- CONTENTOR PRINCIPAL -->
+    <main id="app-content" class="max-w-6xl mx-auto px-4 py-8 flex-1 w-full">
+        <div class="min-h-[50vh] flex items-center justify-center">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+        </div>
+    </main>
+
+    <!-- RODAPÉ -->
+    <footer class="text-center py-6 text-slate-500 text-sm mt-auto">
+        <p>Campanha Solidária Interna &copy; <span id="current-year"></span></p>
+        <p class="text-xs mt-1">Desenvolvido para ajudar as ONG parceiras.</p>
+    </footer>
+
+    <!-- MODAL GLOBAL -->
+    <div id="global-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-xl shadow-2xl p-6 max-w-md w-full fade-in">
+            <div class="flex flex-col items-center text-center">
+                <div id="modal-icon" class="mb-4 text-5xl"></div>
+                <h3 id="modal-title" class="text-xl font-bold mb-2 text-slate-800"></h3>
+                <p id="modal-message" class="text-slate-600 mb-6"></p>
+                <button onclick="closeModal()" class="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 transition-colors">
+                    Fechar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCRIPT DA APLICAÇÃO (MEMÓRIA / OFFLINE) -->
+    <script>
+        // --- Dados Iniciais (Semente) ---
+        const INITIAL_RAFFLES = [
+            { id: "rifa_1", title: "Camisola Oficial da Seleção", description: "Autografada por ex-jogadores. Toda a receita irá para a ONG Vida Nova.", price: 15.00, totalNumbers: 100, emoji: "⚽" },
+            { id: "rifa_2", title: "Gira-discos Retro Bluetooth", description: "Aproveite os seus vinis com tecnologia moderna. Receita para o projeto Som do Bem.", price: 25.00, totalNumbers: 50, emoji: "📻" },
+            { id: "rifa_3", title: "iPhone 17", description: "O mais recente lançamento da Apple. A receita total será revertida para as ONG.", price: 5.00, totalNumbers: 2000, emoji: "📱" }
+        ];
+
+        // --- Estado Global ---
+        const state = {
+            user: { uid: 'admin-local' }, // Utilizador simulado
+            view: 'home', 
+            raffles: [],
+            purchases: [],
+            selectedRaffle: null,
+            selectedNumbers: [],
+            adminTab: 'relatorios', 
+            filterUnit: ''
+        };
+
+        // --- Inicialização ---
+        document.getElementById('current-year').textContent = new Date().getFullYear();
+
+        function init() {
+            // Carregar dados iniciais em memória
+            state.raffles = [...INITIAL_RAFFLES];
+            state.purchases = [];
+            renderApp();
+        }
+
+        // --- Navegação ---
+        window.goHome = () => {
+            state.selectedRaffle = null;
+            state.selectedNumbers = [];
+            state.view = 'home';
+            renderApp();
+        };
+
+        window.setView = (view) => {
+            state.view = view;
+            renderApp();
+        };
+
+        window.selectRaffle = (raffleId) => {
+            state.selectedRaffle = state.raffles.find(r => r.id === raffleId);
+            state.selectedNumbers = [];
+            state.view = 'raffle';
+            renderApp();
+        };
+
+        window.toggleNumber = (num) => {
+            if (!state.selectedRaffle || state.selectedRaffle.winner) return;
+            
+            // Verificar se já foi comprado
+            const isTaken = state.purchases.some(p => p.raffleId === state.selectedRaffle.id && p.numbers.includes(num));
+            if (isTaken) return;
+
+            if (state.selectedNumbers.includes(num)) {
+                state.selectedNumbers = state.selectedNumbers.filter(n => n !== num);
+            } else {
+                state.selectedNumbers.push(num);
+            }
+            renderApp(); // Re-renderizar
+        };
+
+        // --- Renderização Principal ---
+        function renderApp() {
+            const appDiv = document.getElementById('app-content');
+            
+            // Atualizar navegação ativa
+            document.getElementById('nav-home').classList.toggle('text-blue-200', state.view === 'home');
+            document.getElementById('nav-admin').classList.toggle('text-blue-200', state.view === 'admin');
+
+            if (state.view === 'home') appDiv.innerHTML = renderHome();
+            else if (state.view === 'raffle') appDiv.innerHTML = renderRaffle();
+            else if (state.view === 'checkout') appDiv.innerHTML = renderCheckout();
+            else if (state.view === 'admin') appDiv.innerHTML = renderAdmin();
+            
+            // Re-vincular eventos após renderização do DOM
+            bindEvents();
+        }
+
+        // --- Ecrã Inicial ---
+        function renderHome() {
+            let html = `
+                <div class="space-y-8 fade-in">
+                    <div class="bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center">
+                        <h2 class="text-3xl font-bold text-blue-800 mb-4">Bem-vindo à nossa Campanha Solidária! 🤝</h2>
+                        <p class="text-slate-600 max-w-2xl mx-auto text-lg">
+                            Participe nas nossas rifas. Cada número comprado ajuda a financiar projetos de ONG parceiras. Escolha o seu prémio e boa sorte!
+                        </p>
+                    </div>
+                    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+            `;
+
+            if (state.raffles.length === 0) {
+                html += `<div class="col-span-full text-center py-12 text-slate-500">Nenhuma rifa disponível de momento.</div>`;
+            } else {
+                state.raffles.forEach(raffle => {
+                    const priceFmt = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(raffle.price);
+                    
+                    html += `
+                        <div class="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-lg transition-shadow border border-slate-200 flex flex-col">
+                            <div class="h-40 bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center relative">
+                                <span class="text-6xl">${raffle.emoji}</span>
+                                ${raffle.winner ? `<div class="absolute top-2 right-2 bg-yellow-400 text-yellow-900 text-xs font-bold px-2 py-1 rounded-full shadow flex items-center gap-1"><i class="fa-solid fa-award"></i> Sorteada</div>` : ''}
+                            </div>
+                            <div class="p-5 flex-1 flex flex-col">
+                                <h3 class="text-xl font-bold text-slate-800 mb-2">${raffle.title}</h3>
+                                <p class="text-slate-600 text-sm mb-4 flex-1">${raffle.description}</p>
+                                <div class="flex justify-between items-center mb-4 pt-4 border-t border-slate-100">
+                                    <div>
+                                        <p class="text-xs text-slate-500 uppercase tracking-wider font-semibold">Valor do Número</p>
+                                        <p class="text-2xl font-bold text-green-600">${priceFmt}</p>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="text-xs text-slate-500 uppercase tracking-wider font-semibold">Números</p>
+                                        <p class="text-lg font-semibold text-slate-700">${raffle.totalNumbers}</p>
+                                    </div>
+                                </div>
+                                <button onclick="selectRaffle('${raffle.id}')" class="w-full bg-blue-600 text-white font-medium py-3 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-ticket"></i> ${raffle.winner ? "Ver Resultado" : "Escolher Números"}
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            html += `</div></div>`;
+            return html;
+        }
+
+        // --- Ecrã da Rifa (Seleção de Números) ---
+        function renderRaffle() {
+            const r = state.selectedRaffle;
+            if (!r) return '';
+
+            // Calcular números vendidos
+            const takenNumbers = new Set();
+            state.purchases.filter(p => p.raffleId === r.id).forEach(p => {
+                (p.numbers || []).forEach(n => takenNumbers.add(n));
+            });
+
+            // Gerar Grelha de forma eficiente
+            let gridHTML = '';
+            for (let i = 1; i <= r.totalNumbers; i++) {
+                const isTaken = takenNumbers.has(i);
+                const isSelected = state.selectedNumbers.includes(i);
+                const isWinner = r.winner?.number === i;
+
+                let btnClass = "aspect-square rounded-md font-medium text-sm transition-all duration-200 flex items-center justify-center ";
+                
+                if (isWinner) {
+                    btnClass += "bg-yellow-400 text-yellow-900 border-2 border-yellow-500 shadow-lg scale-110 z-10 animate-bounce-custom";
+                } else if (isTaken) {
+                    btnClass += "bg-slate-200 text-slate-400 cursor-not-allowed";
+                } else if (isSelected) {
+                    btnClass += "bg-blue-600 text-white shadow-md scale-105";
+                } else {
+                    btnClass += "bg-slate-50 text-slate-700 border border-slate-200 hover:border-blue-400 hover:bg-blue-50 cursor-pointer";
+                }
+
+                const disabledAttr = (isTaken || r.winner) ? 'disabled' : '';
+                gridHTML += `<button onclick="toggleNumber(${i})" class="${btnClass}" ${disabledAttr}>${i}</button>`;
+            }
+
+            const total = state.selectedNumbers.length * r.price;
+
+            let html = `
+                <div class="slide-in">
+                    <button onclick="goHome()" class="flex items-center gap-2 text-slate-500 hover:text-blue-600 mb-6 transition-colors">
+                        <i class="fa-solid fa-arrow-left"></i> Voltar para Rifas
+                    </button>
+
+                    <div class="grid lg:grid-cols-3 gap-8">
+                        <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                            <div class="flex justify-between items-center mb-6 flex-wrap gap-4">
+                                <h2 class="text-2xl font-bold text-slate-800">Escolha os seus números</h2>
+                                <div class="flex gap-4 text-sm">
+                                    <div class="flex items-center gap-1"><div class="w-3 h-3 rounded-full bg-slate-100 border border-slate-300"></div> Livre</div>
+                                    <div class="flex items-center gap-1"><div class="w-3 h-3 rounded-full bg-blue-600"></div> Selecionado</div>
+                                    <div class="flex items-center gap-1"><div class="w-3 h-3 rounded-full bg-slate-300"></div> Vendido</div>
+                                </div>
+                            </div>
+                            
+                            <!-- Para rifas grandes, limitamos a altura e adicionamos scroll -->
+                            <div class="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2 max-h-[60vh] overflow-y-auto pr-2 no-scrollbar">
+                                ${gridHTML}
+                            </div>
+                        </div>
+
+                        <div class="space-y-6">
+                            <div class="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-xl shadow-md text-white p-6">
+                                <div class="text-4xl mb-4">${r.emoji}</div>
+                                <h3 class="text-xl font-bold mb-2">${r.title}</h3>
+                                <p class="text-blue-100 text-sm mb-4">${r.description}</p>
+                                
+                                ${r.winner ? `
+                                <div class="bg-white/20 rounded-lg p-4 mt-4 backdrop-blur-sm">
+                                    <p class="text-yellow-300 font-bold uppercase text-xs mb-1">🎉 Vencedor Sorteado!</p>
+                                    <p class="font-medium text-lg">Número: ${r.winner.number}</p>
+                                    <p class="text-sm">Vencedor: ${r.winner.userName}</p>
+                                    <p class="text-xs text-blue-200">Unidade: ${r.winner.unit}</p>
+                                </div>
+                                ` : ''}
+                            </div>
+
+                            ${!r.winner ? `
+                            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sticky top-24">
+                                <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                                    <i class="fa-solid fa-cart-shopping"></i> Resumo da Compra
+                                </h3>
+                                
+                                ${state.selectedNumbers.length === 0 ? `
+                                    <p class="text-slate-500 text-sm text-center py-6">Nenhum número selecionado.</p>
+                                ` : `
+                                    <div class="flex justify-between text-sm mb-2 text-slate-600">
+                                        <span>Números selecionados:</span>
+                                        <span class="font-bold">${state.selectedNumbers.length}</span>
+                                    </div>
+                                    <div class="flex justify-between text-sm mb-4 text-slate-600 border-b border-slate-100 pb-4">
+                                        <span>Valor unitário:</span>
+                                        <span>${new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(r.price)}</span>
+                                    </div>
+                                    <div class="flex justify-between text-lg font-bold text-slate-800 mb-6">
+                                        <span>Total:</span>
+                                        <span class="text-green-600">${new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(total)}</span>
+                                    </div>
+                                    <button onclick="setView('checkout')" class="w-full bg-green-500 text-white font-bold py-3 rounded-lg hover:bg-green-600 transition-colors shadow-sm">
+                                        Avançar para Pagamento
+                                    </button>
+                                `}
+                            </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+            return html;
+        }
+
+        // --- Ecrã de Faturação / Checkout ---
+        function renderCheckout() {
+            const r = state.selectedRaffle;
+            const total = state.selectedNumbers.length * r.price;
+
+            return `
+                <div class="max-w-3xl mx-auto fade-in">
+                    <button onclick="setView('raffle')" class="flex items-center gap-2 text-slate-500 hover:text-blue-600 mb-6">
+                        <i class="fa-solid fa-arrow-left"></i> Voltar
+                    </button>
+
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="bg-slate-50 border-b border-slate-200 p-6 flex justify-between items-center">
+                            <div>
+                                <h2 class="text-2xl font-bold text-slate-800">Finalizar Compra</h2>
+                                <p class="text-slate-500 text-sm mt-1">${r.title}</p>
+                            </div>
+                            <div class="text-right">
+                                <p class="text-sm text-slate-500 uppercase font-semibold">Total a pagar</p>
+                                <p class="text-2xl font-bold text-green-600">${new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(total)}</p>
+                            </div>
+                        </div>
+
+                        <form id="checkout-form" class="p-6 md:p-8 space-y-8">
+                            <section>
+                                <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                                    <i class="fa-solid fa-user text-blue-600"></i> Dados do Colaborador
+                                </h3>
+                                <div class="grid md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1">Nome Completo</label>
+                                        <input type="text" id="chk-nome" required class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Ex: João Silva">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-slate-700 mb-1">Unidade / Departamento</label>
+                                        <div class="relative">
+                                            <i class="fa-solid fa-building absolute left-3 top-3 text-slate-400"></i>
+                                            <select id="chk-unidade" class="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none appearance-none bg-white">
+                                                <option value="Sede">Sede</option>
+                                                <option value="Filial Norte">Filial Norte</option>
+                                                <option value="Filial Sul">Filial Sul</option>
+                                                <option value="Centro Logístico">Centro Logístico</option>
+                                                <option value="Teletrabalho">Teletrabalho</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section>
+                                <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                                    <i class="fa-solid fa-credit-card text-blue-600"></i> Forma de Pagamento
+                                </h3>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="payment-options">
+                                    
+                                    <label class="border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-green-500 bg-green-50 text-green-800" onclick="selectPayment('pix', this)">
+                                        <input type="radio" name="pagamento" value="pix" class="sr-only" checked>
+                                        <i class="fa-solid fa-qrcode text-3xl"></i>
+                                        <span class="font-semibold">PIX / MBWay</span>
+                                    </label>
+
+                                    <label class="border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-slate-200 text-slate-600" onclick="selectPayment('credito', this)">
+                                        <input type="radio" name="pagamento" value="credito" class="sr-only">
+                                        <i class="fa-solid fa-credit-card text-3xl"></i>
+                                        <span class="font-semibold">Cartão de Crédito</span>
+                                    </label>
+
+                                    <label class="border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-slate-200 text-slate-600" onclick="selectPayment('debito', this)">
+                                        <input type="radio" name="pagamento" value="debito" class="sr-only">
+                                        <i class="fa-regular fa-credit-card text-3xl"></i>
+                                        <span class="font-semibold">Cartão de Débito</span>
+                                    </label>
+                                </div>
+                                <div id="pix-info" class="mt-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 flex items-start gap-3">
+                                    <i class="fa-solid fa-qrcode text-slate-400 mt-1"></i>
+                                    <p>Após confirmar, o comprovante do pagamento será validado automaticamente pelo sistema. (Simulação)</p>
+                                </div>
+                            </section>
+
+                            <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                                <p class="text-sm text-slate-600 mb-2">Números escolhidos:</p>
+                                <div class="flex flex-wrap gap-2">
+                                    ${state.selectedNumbers.map(n => `<span class="bg-white border border-slate-300 text-slate-800 text-xs font-bold px-2 py-1 rounded">${n}</span>`).join('')}
+                                </div>
+                            </div>
+
+                            <button type="submit" id="btn-submit-purchase" class="w-full bg-green-600 text-white text-lg font-bold py-4 rounded-xl hover:bg-green-700 transition-colors shadow-lg flex justify-center items-center gap-2">
+                                Confirmar Pagamento e Participar
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Helper para seleção de métodos de pagamento no Checkout
+        window.selectPayment = (type, el) => {
+            document.querySelectorAll('#payment-options label').forEach(lbl => {
+                lbl.className = "border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-slate-200 text-slate-600";
+            });
+            if(type === 'pix') el.className = "border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-green-500 bg-green-50 text-green-800";
+            else if(type === 'credito') el.className = "border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-blue-500 bg-blue-50 text-blue-800";
+            else el.className = "border-2 rounded-xl p-4 cursor-pointer flex flex-col items-center gap-2 transition-all border-indigo-500 bg-indigo-50 text-indigo-800";
+            
+            document.getElementById('pix-info').style.display = type === 'pix' ? 'flex' : 'none';
+        };
+
+        // --- Ecrã de Administração ---
+        function renderAdmin() {
+            // Cálculos
+            let filteredPurchases = [...state.purchases].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            if (state.filterUnit) filteredPurchases = filteredPurchases.filter(p => p.unit === state.filterUnit);
+
+            const totalArrecadado = state.purchases.reduce((acc, curr) => acc + curr.totalAmount, 0);
+            const totalNumeros = state.purchases.reduce((acc, curr) => acc + (curr.numbers?.length || 0), 0);
+            const units = Array.from(new Set(state.purchases.map(p => p.unit)));
+
+            let html = `
+                <div class="space-y-6 fade-in">
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-slate-800">Painel de Administração</h2>
+                            <p class="text-slate-500">Gestão financeira e controlo de sorteios da campanha.</p>
+                        </div>
+                        <div class="flex bg-slate-100 p-1 rounded-lg">
+                            <button onclick="changeAdminTab('relatorios')" class="px-4 py-2 rounded-md text-sm font-medium transition-colors ${state.adminTab === 'relatorios' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}">Relatórios</button>
+                            <button onclick="changeAdminTab('sorteio')" class="px-4 py-2 rounded-md text-sm font-medium transition-colors ${state.adminTab === 'sorteio' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}">Área de Sorteio</button>
+                            <button onclick="changeAdminTab('nova-rifa')" class="px-4 py-2 rounded-md text-sm font-medium transition-colors ${state.adminTab === 'nova-rifa' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}">Nova Rifa</button>
+                        </div>
+                    </div>
+            `;
+
+            if (state.adminTab === 'relatorios') {
+                html += `
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
+                            <div class="p-4 bg-green-100 text-green-600 rounded-full"><i class="fa-solid fa-chart-bar text-xl"></i></div>
+                            <div><p class="text-sm text-slate-500 font-medium">Total Arrecadado</p><p class="text-2xl font-bold text-slate-800">${new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(totalArrecadado)}</p></div>
+                        </div>
+                        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
+                            <div class="p-4 bg-blue-100 text-blue-600 rounded-full"><i class="fa-solid fa-ticket text-xl"></i></div>
+                            <div><p class="text-sm text-slate-500 font-medium">Números Vendidos</p><p class="text-2xl font-bold text-slate-800">${totalNumeros}</p></div>
+                        </div>
+                        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
+                            <div class="p-4 bg-purple-100 text-purple-600 rounded-full"><i class="fa-solid fa-cart-shopping text-xl"></i></div>
+                            <div><p class="text-sm text-slate-500 font-medium">Transações</p><p class="text-2xl font-bold text-slate-800">${state.purchases.length}</p></div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mt-6">
+                        <div class="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                            <h3 class="font-bold text-slate-800">Histórico de Vendas</h3>
+                            <select onchange="filterUnits(this.value)" class="text-sm border border-slate-300 rounded-md px-3 py-1.5 outline-none focus:ring-1 focus:ring-blue-500">
+                                <option value="">Todas as Unidades</option>
+                                ${units.map(u => `<option value="${u}" ${state.filterUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-sm text-slate-600">
+                                <thead class="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
+                                    <tr><th class="px-6 py-3">Data</th><th class="px-6 py-3">Colaborador</th><th class="px-6 py-3">Unidade</th><th class="px-6 py-3">Rifa</th><th class="px-6 py-3">Números</th><th class="px-6 py-3">Pagamento</th><th class="px-6 py-3 text-right">Valor</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    ${filteredPurchases.length > 0 ? filteredPurchases.map(p => `
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="px-6 py-4 whitespace-nowrap">${new Date(p.timestamp).toLocaleDateString('pt-PT')}</td>
+                                            <td class="px-6 py-4 font-medium text-slate-800">${p.userName}</td>
+                                            <td class="px-6 py-4">${p.unit}</td>
+                                            <td class="px-6 py-4">${p.raffleTitle}</td>
+                                            <td class="px-6 py-4">${p.numbers?.join(', ')}</td>
+                                            <td class="px-6 py-4 uppercase text-xs font-semibold">${p.paymentMethod}</td>
+                                            <td class="px-6 py-4 text-right font-bold text-green-600">${new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(p.totalAmount)}</td>
+                                        </tr>
+                                    `).join('') : `<tr><td colSpan="7" class="px-6 py-8 text-center text-slate-500">Nenhuma venda encontrada.</td></tr>`}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+            } else if (state.adminTab === 'sorteio') {
+                html += `<div class="grid md:grid-cols-2 gap-6 mt-6">`;
+                state.raffles.forEach(raffle => {
+                    const soldCount = state.purchases.filter(p => p.raffleId === raffle.id).reduce((acc, curr) => acc + (curr.numbers?.length || 0), 0);
+                    const progress = Math.min((soldCount / raffle.totalNumbers) * 100, 100);
+
+                    html += `
+                        <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden">
+                            ${raffle.winner ? `<div class="absolute top-0 right-0 bg-yellow-400 text-yellow-900 text-xs font-bold px-3 py-1 rounded-bl-lg">Sorteio Realizado</div>` : ''}
+                            <div class="flex gap-4 items-center mb-6">
+                                <div class="text-4xl bg-slate-100 w-16 h-16 rounded-full flex items-center justify-center">${raffle.emoji}</div>
+                                <div>
+                                    <h3 class="text-xl font-bold text-slate-800">${raffle.title}</h3>
+                                    <p class="text-sm text-slate-500">${soldCount} de ${raffle.totalNumbers} números vendidos</p>
+                                </div>
+                            </div>
+                            <div class="w-full bg-slate-100 rounded-full h-2 mb-6">
+                                <div class="bg-green-500 h-2 rounded-full transition-all duration-1000" style="width: ${progress}%"></div>
+                            </div>
+                            ${raffle.winner ? `
+                                <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
+                                    <p class="text-yellow-600 font-bold uppercase text-xs mb-1">Vencedor</p>
+                                    <p class="text-2xl font-bold text-yellow-800 mb-1">Número ${raffle.winner.number}</p>
+                                    <p class="text-slate-700">${raffle.winner.userName}</p>
+                                    <p class="text-sm text-slate-500">${raffle.winner.unit}</p>
+                                </div>
+                            ` : `
+                                <button onclick="realizarSorteio('${raffle.id}')" ${soldCount === 0 ? 'disabled' : ''} class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition-colors shadow flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                                    <i class="fa-solid fa-award"></i> Sortear Vencedor Agora
+                                </button>
+                            `}
+                        </div>
+                    `;
+                });
+                html += `</div>`;
+            } else if (state.adminTab === 'nova-rifa') {
+                html += `
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 max-w-2xl mx-auto mt-6">
+                        <div class="flex items-center gap-3 mb-6 border-b border-slate-100 pb-4">
+                            <i class="fa-solid fa-circle-plus text-blue-600 text-2xl"></i>
+                            <h3 class="text-xl font-bold text-slate-800">Criar Nova Rifa</h3>
+                        </div>
+                        <form id="new-raffle-form" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Título da Rifa</label>
+                                <input type="text" id="nr-title" required class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Ex: iPad Pro">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Descrição</label>
+                                <textarea id="nr-desc" required class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" rows="3" placeholder="Detalhes do prémio..."></textarea>
+                            </div>
+                            <div class="grid grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Valor</label>
+                                    <input type="number" id="nr-price" step="0.01" min="0.1" required class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Ex: 5.00">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Qtd. Números</label>
+                                    <input type="number" id="nr-num" min="10" required class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Ex: 2000">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Emoji</label>
+                                    <input type="text" id="nr-emoji" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-center text-xl" value="🎁">
+                                </div>
+                            </div>
+                            <button type="submit" id="btn-submit-raffle" class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition-colors shadow mt-4 flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-circle-plus"></i> Criar Rifa
+                            </button>
+                        </form>
+                    </div>
+                `;
+            }
+
+            html += `</div>`;
+            return html;
+        }
+
+        window.changeAdminTab = (tab) => {
+            state.adminTab = tab;
+            renderApp();
+        };
+
+        window.filterUnits = (val) => {
+            state.filterUnit = val;
+            renderApp();
+        };
+
+        // --- Lógica do Sorteio ---
+        window.realizarSorteio = (raffleId) => {
+            const raffle = state.raffles.find(r => r.id === raffleId);
+            if (!raffle || raffle.winner) return;
+
+            const rafflePurchases = state.purchases.filter(p => p.raffleId === raffleId);
+            let bilhetesVendidos = [];
+            
+            rafflePurchases.forEach(p => {
+                p.numbers.forEach(num => {
+                    bilhetesVendidos.push({ number: num, userName: p.userName, unit: p.unit, purchaseId: p.id });
+                });
+            });
+
+            if (bilhetesVendidos.length === 0) {
+                showModal('Aviso', 'Nenhum número foi vendido ainda.', 'info');
+                return;
+            }
+
+            const randomIndex = Math.floor(Math.random() * bilhetesVendidos.length);
+            const winner = bilhetesVendidos[randomIndex];
+
+            // Atualiza diretamente na memória e renderiza
+            raffle.winner = winner;
+            showModal('Temos um Vencedor! 🎉', `O número sorteado foi o ${winner.number}, comprado por ${winner.userName} (${winner.unit}).`, 'winner');
+            renderApp();
+        };
+
+        // --- Gestão de Eventos dos Formulários ---
+        function bindEvents() {
+            // Formulário de Compra
+            const checkoutForm = document.getElementById('checkout-form');
+            if (checkoutForm) {
+                checkoutForm.onsubmit = (e) => {
+                    e.preventDefault();
+                    
+                    const nome = document.getElementById('chk-nome').value;
+                    const unidade = document.getElementById('chk-unidade').value;
+                    const pagamento = document.querySelector('input[name="pagamento"]:checked').value;
+                    const total = state.selectedNumbers.length * state.selectedRaffle.price;
+
+                    const purchaseData = {
+                        id: 'compra_' + Date.now(),
+                        raffleId: state.selectedRaffle.id,
+                        raffleTitle: state.selectedRaffle.title,
+                        userName: nome,
+                        unit: unidade,
+                        paymentMethod: pagamento,
+                        numbers: state.selectedNumbers,
+                        totalAmount: total,
+                        timestamp: new Date().toISOString()
+                    };
+
+                    // Salva na memória local e volta ao início
+                    state.purchases.push(purchaseData);
+                    showModal('Compra Confirmada!', 'Os seus números foram registados com sucesso. Boa sorte!', 'success');
+                    goHome();
+                };
+            }
+
+            // Formulário Nova Rifa
+            const newRaffleForm = document.getElementById('new-raffle-form');
+            if (newRaffleForm) {
+                newRaffleForm.onsubmit = (e) => {
+                    e.preventDefault();
+
+                    const newRaffleData = {
+                        id: 'rifa_' + Date.now(),
+                        title: document.getElementById('nr-title').value,
+                        description: document.getElementById('nr-desc').value,
+                        price: parseFloat(document.getElementById('nr-price').value),
+                        totalNumbers: parseInt(document.getElementById('nr-num').value),
+                        emoji: document.getElementById('nr-emoji').value || '🎁',
+                        createdAt: new Date().toISOString()
+                    };
+
+                    // Salva na memória local
+                    state.raffles.push(newRaffleData);
+                    showModal('Sucesso', 'Nova rifa criada com sucesso!', 'success');
+                    changeAdminTab('sorteio');
+                };
+            }
+        }
+
+        // --- Modais ---
+        window.showModal = (title, message, type = 'info') => {
+            const modal = document.getElementById('global-modal');
+            const icon = document.getElementById('modal-icon');
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-message').innerText = message;
+            
+            if(type === 'success') icon.innerHTML = '<i class="fa-solid fa-circle-check text-green-500"></i>';
+            else if(type === 'winner') icon.innerHTML = '<i class="fa-solid fa-award text-yellow-500"></i>';
+            else if(type === 'error') icon.innerHTML = '<i class="fa-solid fa-circle-xmark text-red-500"></i>';
+            else icon.innerHTML = '<i class="fa-solid fa-circle-info text-blue-500"></i>';
+
+            modal.style.display = 'flex';
+        };
+
+        window.closeModal = () => {
+            document.getElementById('global-modal').style.display = 'none';
+        };
+
+        // Iniciar
+        init();
+    </script>
+</body>
+</html>
